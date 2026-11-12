@@ -1,0 +1,131 @@
+<!doctype html>
+<html lang="es">
+<head>
+<meta charset="utf-8">
+<meta name="viewport" content="width=device-width,initial-scale=1,viewport-fit=cover">
+<title>Mi ubicación GPS – Xóchi</title>
+<style>
+:root{
+  --bg:#f3f5f2; --surface:#ffffff; --fg:#17201b; --muted:#5b665f; --line:#d6ddd7;
+  --sign:#0b6b3a; --sign-fg:#ffffff; --ok:#1f7a45; --warn:#a86a00; --bad:#b3261e;
+  --font:system-ui,-apple-system,"Segoe UI",Roboto,Arial,sans-serif;
+  --mono:ui-monospace,"SFMono-Regular",Menlo,Consolas,monospace;
+  color-scheme:light;
+}
+@media (prefers-color-scheme:dark){:root{
+  --bg:#101512; --surface:#18201b; --fg:#e7ede9; --muted:#9aa79f; --line:#2c3730;
+  --sign:#14864b; --ok:#4cc27e; --warn:#e7a91a; --bad:#f2786f; color-scheme:dark;
+}}
+*{box-sizing:border-box}
+[hidden]{display:none!important}
+html,body{margin:0}
+body{background:var(--bg);color:var(--fg);font:17px/1.45 var(--font);padding-top:env(safe-area-inset-top,0px);padding-bottom:env(safe-area-inset-bottom,0px)}
+header{background:var(--sign);color:var(--sign-fg)}
+.wrap{max-width:520px;margin:0 auto;padding-left:max(16px,env(safe-area-inset-left,0px));padding-right:max(16px,env(safe-area-inset-right,0px))}
+header .wrap{padding-block:16px}
+header small{display:block;font-size:12px;letter-spacing:.1em;text-transform:uppercase;opacity:.85}
+header h1{margin:2px 0 0;font-size:24px}
+main .wrap{padding-block:18px 32px;display:flex;flex-direction:column;gap:14px}
+.steps{margin:0;padding-left:20px;color:var(--muted);font-size:15px}
+.card{background:var(--surface);border:1px solid var(--line);border-radius:12px;padding:16px;display:flex;flex-direction:column;gap:10px}
+.coords{font:600 24px/1.3 var(--mono);font-variant-numeric:tabular-nums;word-break:break-all;text-align:center}
+.coords.empty{font:400 16px/1.4 var(--font);color:var(--muted)}
+.pill{align-self:center;font-size:14px;font-weight:600;padding:5px 10px;border-radius:999px;border:1px solid currentColor}
+.pill.ok{color:var(--ok)} .pill.warn{color:var(--warn)} .pill.bad{color:var(--bad)}
+button{font:600 18px/1 var(--font);border-radius:10px;padding:16px;min-height:56px;width:100%;cursor:pointer;border:1px solid var(--line);background:var(--surface);color:var(--fg)}
+button.primary{background:var(--sign);border-color:var(--sign);color:var(--sign-fg)}
+button:disabled{opacity:.5;cursor:default}
+button:focus-visible{outline:3px solid color-mix(in srgb,var(--sign) 50%,transparent);outline-offset:2px}
+.msg{font-size:15px;text-align:center;color:var(--muted);margin:0}
+.msg.bad{color:var(--bad)} .msg.ok{color:var(--ok)}
+a{color:var(--sign)}
+@media (prefers-color-scheme:dark){a{color:var(--ok)}}
+</style>
+</head>
+<body>
+<header><div class="wrap">
+  <small>Autopista Xóchi · Registro de intromisiones</small>
+  <h1>Mi ubicación GPS</h1>
+</div></header>
+<main><div class="wrap">
+  <ol class="steps">
+    <li>Párese en el punto de la intromisión y toque «Obtener ubicación».</li>
+    <li>Acepte el permiso de ubicación.</li>
+    <li>Toque «Copiar coordenadas» y péguelas en la pregunta del formulario.</li>
+  </ol>
+
+  <section class="card" aria-live="polite">
+    <div id="coords" class="coords empty">Aún no se ha obtenido la ubicación.</div>
+    <span id="pill" class="pill" hidden></span>
+    <a id="map" href="#" target="_blank" rel="noopener" hidden style="text-align:center;font-size:15px">Ver el punto en Google Maps</a>
+  </section>
+
+  <button type="button" id="btnGet" class="primary">Obtener ubicación</button>
+  <button type="button" id="btnCopy" disabled>Copiar coordenadas</button>
+  <p id="msg" class="msg">Funciona sin señal de internet si el GPS del teléfono está encendido.</p>
+</div></main>
+
+<script>
+(function(){
+  var $=function(id){return document.getElementById(id)};
+  var best=null, watchId=null, timer=null;
+
+  function text(){ return best.lat.toFixed(6)+', '+best.lng.toFixed(6); }
+  function msg(t,cls){ var m=$('msg'); m.textContent=t; m.className='msg'+(cls?' '+cls:''); }
+
+  function show(){
+    var c=$('coords'); c.className='coords'; c.textContent=text();
+    var acc=Math.round(best.acc), p=$('pill'); p.hidden=false;
+    if(acc<=15){p.className='pill ok';p.textContent='Precisión buena · ±'+acc+' m';}
+    else if(acc<=50){p.className='pill warn';p.textContent='Precisión aceptable · ±'+acc+' m';}
+    else{p.className='pill bad';p.textContent='Precisión baja · ±'+acc+' m';}
+    var a=$('map'); a.hidden=false; a.href='https://www.google.com/maps?q='+best.lat.toFixed(6)+','+best.lng.toFixed(6);
+    $('btnCopy').disabled=false;
+  }
+
+  function stop(){
+    if(watchId!==null){navigator.geolocation.clearWatch(watchId);watchId=null;}
+    if(timer){clearTimeout(timer);timer=null;}
+    $('btnGet').disabled=false; $('btnGet').textContent='Volver a obtener ubicación';
+  }
+
+  $('btnGet').addEventListener('click',function(){
+    if(!('geolocation' in navigator)){msg('Este navegador no permite obtener la ubicación.','bad');return;}
+    if(!window.isSecureContext){msg('La página debe abrirse desde una dirección https://.','bad');return;}
+    best=null; $('btnCopy').disabled=true; $('btnCopy').textContent='Copiar coordenadas';
+    $('btnGet').disabled=true; $('btnGet').textContent='Buscando señal GPS…';
+    msg('Buscando la mejor precisión durante unos segundos…');
+    watchId=navigator.geolocation.watchPosition(function(pos){
+      var c=pos.coords;
+      if(!best||c.accuracy<best.acc){best={lat:c.latitude,lng:c.longitude,acc:c.accuracy};show();}
+      if(c.accuracy<=10){stop();msg('Listo. Ya puede copiar las coordenadas.','ok');}
+    },function(err){
+      stop();
+      var t={1:'Permiso de ubicación denegado. Actívelo en la configuración del navegador y vuelva a intentar.',2:'No se pudo obtener la posición. Verifique que el GPS esté encendido.',3:'Se agotó el tiempo. Intente de nuevo al aire libre.'};
+      if(best){msg('Se obtuvo una ubicación, pero con precisión limitada.','ok');}
+      else{msg(t[err.code]||'No se pudo obtener la ubicación.','bad');}
+    },{enableHighAccuracy:true,maximumAge:0,timeout:30000});
+    timer=setTimeout(function(){
+      stop();
+      if(best) msg('Listo. Ya puede copiar las coordenadas.','ok');
+      else msg('No se obtuvo señal GPS. Intente de nuevo al aire libre.','bad');
+    },15000);
+  });
+
+  $('btnCopy').addEventListener('click',function(){
+    if(!best) return;
+    var t=text(), b=$('btnCopy');
+    function done(){b.textContent='Copiado ✓';msg('Coordenadas copiadas. Vuelva al formulario y péguelas.','ok');}
+    function fallback(){
+      var ta=document.createElement('textarea'); ta.value=t; ta.setAttribute('readonly','');
+      ta.style.position='fixed'; ta.style.opacity='0'; document.body.appendChild(ta); ta.select();
+      var ok=false; try{ok=document.execCommand('copy');}catch(e){}
+      document.body.removeChild(ta);
+      if(ok) done(); else msg('No se pudo copiar automáticamente. Mantenga presionado el número de arriba para copiarlo.','bad');
+    }
+    if(navigator.clipboard&&navigator.clipboard.writeText){navigator.clipboard.writeText(t).then(done,fallback);} else fallback();
+  });
+})();
+</script>
+</body>
+</html>
