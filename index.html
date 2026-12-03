@@ -62,6 +62,7 @@ a{color:var(--sign)}
 
   <button type="button" id="btnGet" class="primary">Obtener ubicación</button>
   <button type="button" id="btnCopy" disabled>Copiar coordenadas</button>
+  <button type="button" id="btnBack">← Volver al formulario</button>
   <p id="msg" class="msg">Funciona sin señal de internet si el GPS del teléfono está encendido.</p>
 </div></main>
 
@@ -124,6 +125,18 @@ a{color:var(--sign)}
       if(ok) done(); else msg('No se pudo copiar automáticamente. Mantenga presionado el número de arriba para copiarlo.','bad');
     }
     if(navigator.clipboard&&navigator.clipboard.writeText){navigator.clipboard.writeText(t).then(done,fallback);} else fallback();
+  });
+
+  // Volver: si se abrió en la misma pestaña, regresa en el historial;
+  // si se abrió en una pestaña o ventana nueva, intenta cerrarla para volver al formulario.
+  $('btnBack').addEventListener('click',function(){
+    if(window.history.length>1){ window.history.back(); }
+    else { window.close(); }
+    setTimeout(function(){
+      if(!document.hidden){
+        msg('Si no regresó, use el botón Atrás del teléfono o cierre esta pestaña para volver al formulario.','bad');
+      }
+    },700);
   });
 })();
 </script>
